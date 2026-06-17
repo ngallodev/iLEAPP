@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 
+import os
+from pathlib import Path
+import sys
 import tkinter as tk
 import typing
 import json
@@ -24,6 +27,8 @@ from leapp_functions.lava_launcher import (
     open_output_folder,
 )
 from scripts.context import Context
+
+SOURCE_ROOT = Path(__file__).resolve().parent
 
 
 def pickModules():
@@ -247,10 +252,7 @@ def open_website(url):
 
 
 def resource_path(filename):
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.abspath(".")
+    base_path = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
 
     return os.path.join(base_path, 'assets', filename)
 

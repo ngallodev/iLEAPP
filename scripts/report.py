@@ -219,11 +219,21 @@ def create_index_html(reportfolderbase, time_in_secs, time_HMS, extraction_type,
     processed_files_path = os.path.join(reportfolderbase, '_HTML', '_Script_Logs', 'ProcessedFilesLog.html')
     tab4_content = get_file_content(processed_files_path)
 
-    # Get processed LAVA list (this will be tab5)
+    # Get caught errors log (this will be tab5 when present)
+    caught_errors_path = os.path.join(reportfolderbase, '_HTML', '_Script_Logs', 'Caught_Errors.html')
+    tab5_content = get_file_content(caught_errors_path) if os.path.exists(caught_errors_path) else ''
+
+    # Get processed LAVA list (this will be tab6 when present)
     if lava_only:
         lava_path = os.path.join(reportfolderbase, '_HTML', '_Script_Logs', 'Lava_only_artifacts_log.html')
-        tab5_content = get_file_content(lava_path)
-        content += tabs_code_with_lava.format(tab1_content, tab2_content, tab3_content, tab4_content, tab5_content)
+        tab6_content = get_file_content(lava_path)
+        if os.path.exists(caught_errors_path):
+            content += tabs_code_with_lava_and_errors.format(
+                tab1_content, tab2_content, tab3_content, tab4_content, tab5_content, tab6_content)
+        else:
+            content += tabs_code_with_lava.format(tab1_content, tab2_content, tab3_content, tab4_content, tab6_content)
+    elif os.path.exists(caught_errors_path):
+        content += tabs_code_with_errors.format(tab1_content, tab2_content, tab3_content, tab4_content, tab5_content)
     else:
         content += tabs_code.format(tab1_content, tab2_content, tab3_content, tab4_content)
 

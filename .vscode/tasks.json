@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build iLEAPP CLI Source Debug",
+      "type": "shell",
+      "command": "pyinstaller",
+      "args": [
+        "scripts\\pyinstaller\\ileapp_source_debug.spec"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Build iLEAPP GUI Source Debug",
+      "type": "shell",
+      "command": "pyinstaller",
+      "args": [
+        "scripts\\pyinstaller\\ileappGUI_source_debug.spec"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

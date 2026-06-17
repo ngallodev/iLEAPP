@@ -86,6 +86,8 @@ class OutputParameters:
             self.output_folder_base, '_HTML', '_Script_Logs', 'DeviceInfo.html')
         OutputParameters.screen_output_file_path_lava_only = os.path.join(
             self.output_folder_base, '_HTML', '_Script_Logs', 'Lava_only_artifacts_log.html')
+        OutputParameters.caught_error_file_path = os.path.join(
+            self.output_folder_base, '_HTML', '_Script_Logs', 'Caught_Errors.html')
 
         os.makedirs(os.path.join(self.output_folder_base, '_HTML', '_Script_Logs'))
         os.makedirs(self.data_folder)
@@ -154,6 +156,24 @@ def logfunc(message=""):
         with open(OutputParameters.screen_output_file_path, 'a', encoding='utf8') as a:
             a.write(message + '<br>' + OutputParameters.nl)
     print(message)
+
+
+def log_caught_error(message, traceback_text=""):
+    """Persist caught exceptions to a dedicated HTML log."""
+
+    error_path = getattr(OutputParameters, 'caught_error_file_path', '')
+    if not error_path:
+        return
+
+    os.makedirs(os.path.dirname(error_path), exist_ok=True)
+    with open(error_path, 'a', encoding='utf8') as error_log:
+        error_log.write('<div style="margin-bottom:1em;">')
+        error_log.write(f'<div><b>{message}</b></div>')
+        if traceback_text:
+            error_log.write('<pre>')
+            error_log.write(traceback_text)
+            error_log.write('</pre>')
+        error_log.write('</div>\n')
 
 
 def strip_tuple_from_headers(data_headers):

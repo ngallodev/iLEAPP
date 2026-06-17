@@ -3,6 +3,7 @@
 # and used under terms of the MIT License.
 
 from os.path import dirname, join
+import sqlite3
 from PIL import Image
 import imghdr
 import zlib
@@ -12,127 +13,88 @@ from scripts.artifact_report import ArtifactHtmlReport
 from scripts.ilapfuncs import logfunc, tsv, timeline, open_sqlite_db_readonly, does_column_exist_in_db
 
 
+def _notes_bool_expr(file_found, column_name):
+    if does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', column_name):
+        return f'''case TabA.{column_name}
+                    when 0 then "No"
+                    when 1 then "Yes"
+                    end'''
+    return 'NULL'
+
+
+def _build_notes_query(file_found, include_folder=True):
+    has_account4 = does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', 'ZACCOUNT4')
+    has_creation3 = does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', 'ZCREATIONDATE3')
+    has_folder = does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', 'ZFOLDER')
+
+    if has_account4 and has_creation3:
+        creation_column = 'ZCREATIONDATE3'
+        account_column = 'ZACCOUNT4'
+    elif has_account4 and not has_creation3:
+        creation_column = 'ZCREATIONDATE1'
+        account_column = 'ZACCOUNT3'
+    else:
+        creation_column = 'ZCREATIONDATE1'
+        account_column = 'ZACCOUNT2'
+
+    password_expr = _notes_bool_expr(file_found, 'ZISPASSWORDPROTECTED')
+    deleted_expr = _notes_bool_expr(file_found, 'ZMARKEDFORDELETION')
+    pinned_expr = _notes_bool_expr(file_found, 'ZISPINNED')
+    use_folder = include_folder and has_folder
+    folder_join = "INNER JOIN ZICCLOUDSYNCINGOBJECT TabB on TabA.ZFOLDER = TabB.Z_PK" if use_folder else ""
+    folder_title = "TabB.ZTITLE2" if use_folder else "NULL"
+    from_clause = "FROM ZICCLOUDSYNCINGOBJECT TabA"
+    if has_folder:
+        from_clause += "\n        " + folder_join
+    from_clause += f"\n        INNER JOIN ZICCLOUDSYNCINGOBJECT TabC on TabA.{account_column} = TabC.Z_PK"
+    from_clause += "\n        LEFT JOIN ZICCLOUDSYNCINGOBJECT TabD on TabA.Z_PK = TabD.ZNOTE"
+    from_clause += "\n        LEFT JOIN ZICCLOUDSYNCINGOBJECT TabE on TabD.Z_PK = TabE.ZATTACHMENT1"
+    from_clause += "\n        LEFT JOIN ZICNOTEDATA TabF on TabF.ZNOTE = TabA.Z_PK"
+
+    return f'''
+        SELECT
+        DATETIME(TabA.{creation_column}+978307200,'UNIXEPOCH'),
+        TabA.ZTITLE1,
+        TabA.ZSNIPPET,
+        {folder_title},
+        TabC.ZNAME,
+        DATETIME(TabA.ZMODIFICATIONDATE1+978307200,'UNIXEPOCH'),
+        {password_expr},
+        TabA.ZPASSWORDHINT,
+        {deleted_expr},
+        {pinned_expr},
+        TabE.ZFILENAME,
+        TabE.ZIDENTIFIER,
+        TabD.ZFILESIZE,
+        TabD.ZTYPEUTI,
+        DATETIME(TabD.ZCREATIONDATE+978307200,'UNIXEPOCH') as "Attachment Created",
+        DATETIME(TabD.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') as "Attachment Modified",
+        TabF.ZDATA
+        {from_clause}
+    '''
+
+
 def get_notes(files_found, report_folder, seeker, wrap_text, timezone_offset):
     data_list = []
+    all_rows = []
+    analyzed_file = ''
     for file_found in files_found:
         file_found = str(file_found)
 
         if file_found.endswith('.sqlite'):
             db = open_sqlite_db_readonly(file_found)
+            if not db:
+                logfunc(f'Unable to open Notes database: {file_found}')
+                continue
             cursor = db.cursor()
-            
-            if does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT','ZACCOUNT4') == True and does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT','ZCREATIONDATE3') == True:
-                        
-                cursor.execute('''
-                    SELECT 
-                    DATETIME(TabA.ZCREATIONDATE3+978307200,'UNIXEPOCH'), 
-                    TabA.ZTITLE1,
-                    TabA.ZSNIPPET,
-                    TabB.ZTITLE2,
-                    TabC.ZNAME,
-                    DATETIME(TabA.ZMODIFICATIONDATE1+978307200,'UNIXEPOCH'),
-                    case TabA.ZISPASSWORDPROTECTED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabA.ZPASSWORDHINT,
-                    case TabA.ZMARKEDFORDELETION
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    case TabA.ZISPINNED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabE.ZFILENAME,
-                    TabE.ZIDENTIFIER,
-                    TabD.ZFILESIZE,
-                    TabD.ZTYPEUTI,
-                    DATETIME(TabD.ZCREATIONDATE+978307200,'UNIXEPOCH') as "Attachment Created",
-                    DATETIME(TabD.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') as "Attachment Modified",
-                    TabF.ZDATA
-                    FROM ZICCLOUDSYNCINGOBJECT TabA
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabB on TabA.ZFOLDER = TabB.Z_PK
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabC on TabA.ZACCOUNT4 = TabC.Z_PK
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabD on TabA.Z_PK = TabD.ZNOTE
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabE on TabD.Z_PK = TabE.ZATTACHMENT1
-                    LEFT JOIN ZICNOTEDATA TabF on TabF.ZNOTE = TabA.Z_PK
-                    ''')
 
-            elif does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT','ZACCOUNT4') == True and does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT','ZCREATIONDATE3') == False:
-                cursor.execute('''
-                    SELECT 
-                    DATETIME(TabA.ZCREATIONDATE1+978307200,'UNIXEPOCH'), 
-                    TabA.ZTITLE1,
-                    TabA.ZSNIPPET,
-                    TabB.ZTITLE2,
-                    TabC.ZNAME,
-                    DATETIME(TabA.ZMODIFICATIONDATE1+978307200,'UNIXEPOCH'),
-                    case TabA.ZISPASSWORDPROTECTED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabA.ZPASSWORDHINT,
-                    case TabA.ZMARKEDFORDELETION
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    case TabA.ZISPINNED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabE.ZFILENAME,
-                    TabE.ZIDENTIFIER,
-                    TabD.ZFILESIZE,
-                    TabD.ZTYPEUTI,
-                    DATETIME(TabD.ZCREATIONDATE+978307200,'UNIXEPOCH') as "Attachment Created",
-                    DATETIME(TabD.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') as "Attachment Modified",
-                    TabF.ZDATA
-                    FROM ZICCLOUDSYNCINGOBJECT TabA
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabB on TabA.ZFOLDER = TabB.Z_PK
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabC on TabA.ZACCOUNT3 = TabC.Z_PK
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabD on TabA.Z_PK = TabD.ZNOTE
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabE on TabD.Z_PK = TabE.ZATTACHMENT1
-                    LEFT JOIN ZICNOTEDATA TabF on TabF.ZNOTE = TabA.Z_PK
-                    ''')
-
-            else:
-                cursor.execute('''
-                    SELECT 
-                    DATETIME(TabA.ZCREATIONDATE1+978307200,'UNIXEPOCH'), 
-                    TabA.ZTITLE1,
-                    TabA.ZSNIPPET,
-                    TabB.ZTITLE2,
-                    TabC.ZNAME,
-                    DATETIME(TabA.ZMODIFICATIONDATE1+978307200,'UNIXEPOCH'),
-                    case TabA.ZISPASSWORDPROTECTED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabA.ZPASSWORDHINT,
-                    case TabA.ZMARKEDFORDELETION
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    case TabA.ZISPINNED
-                    when 0 then "No"
-                    when 1 then "Yes"
-                    end,
-                    TabE.ZFILENAME,
-                    TabE.ZIDENTIFIER,
-                    TabD.ZFILESIZE,
-                    TabD.ZTYPEUTI,
-                    DATETIME(TabD.ZCREATIONDATE+978307200,'UNIXEPOCH') as "Attachment Created",
-                    DATETIME(TabD.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') as "Attachment Modified",
-                    TabF.ZDATA
-                    FROM ZICCLOUDSYNCINGOBJECT TabA
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabB on TabA.ZFOLDER = TabB.Z_PK
-                    INNER JOIN ZICCLOUDSYNCINGOBJECT TabC on TabA.ZACCOUNT2 = TabC.Z_PK
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabD on TabA.Z_PK = TabD.ZNOTE
-                    LEFT JOIN ZICCLOUDSYNCINGOBJECT TabE on TabD.Z_PK = TabE.ZATTACHMENT1
-                    LEFT JOIN ZICNOTEDATA TabF on TabF.ZNOTE = TabA.Z_PK
-                    ''')
-            
+            try:
+                cursor.execute(_build_notes_query(file_found, include_folder=True))
+            except sqlite3.OperationalError as ex:
+                if 'ZFOLDER' in str(ex):
+                    cursor.execute(_build_notes_query(file_found, include_folder=False))
+                else:
+                    raise
             all_rows = cursor.fetchall()
             analyzed_file = file_found
 

@@ -24,6 +24,10 @@ etc...
 Python 3.10 to Python 3.12.<br>
 If on macOS (Intel) make sure Xcode is installed and have command line tools updated to be able to use Python 3.11.
 
+For VS Code debugging on this repo, use Python 3.12. The provided workspace settings point to `.\.venv312` because Python 3.13 breaks a native dependency build during startup.
+Install or enable both the Python extension and Pylance in VS Code. The workspace now recommends `ms-python.python` and `ms-python.vscode-pylance`.
+The debug profiles also force `.venv312` and disable user-site loading so VS Code does not try to resolve the missing roaming `site-packages` path.
+
 ### Dependencies
 
 Dependencies for your python environment are listed in `requirements.txt`. Install them using the below command. Ensure
@@ -61,6 +65,47 @@ To create ileappGUI.exe, run:
 ```
 pyinstaller \scripts\pyinstaller\ileappGUI.spec
 ```
+
+### Debug/source builds
+
+If you want to debug runtime behavior from the source tree, use the debug specs instead. They keep the code unpacked on disk, leave the console attached, and disable UPX so stack traces and breakpoints are easier to work with.
+
+To create a source-debug CLI build, run:
+
+```
+pyinstaller \scripts\pyinstaller\ileapp_source_debug.spec
+```
+
+To create a source-debug GUI build, run:
+
+```
+pyinstaller \scripts\pyinstaller\ileappGUI_source_debug.spec
+```
+
+To run the source tree directly with runtime debugging enabled, use:
+
+```
+powershell -ExecutionPolicy Bypass -File .\scripts\debug\run_ileapp_debug.ps1 -- --help
+powershell -ExecutionPolicy Bypass -File .\scripts\debug\run_ileappGUI_debug.ps1
+```
+
+If you use VS Code, open the Run and Debug panel and select:
+
+- `iLEAPP CLI: Debug Source`
+- `iLEAPP CLI: Debug With Args`
+- `iLEAPP CLI: PDB Source`
+- `iLEAPP CLI: Backup 15ad3b PDB`
+- `iLEAPP GUI: Debug Source`
+- `iLEAPP GUI: PDB Source`
+
+The `Debug With Args` profile prompts for `-t`, `-i`, `-o`, and `-tz`, which is the most useful starting point for runtime investigation.
+
+Use the VS Code Task menu for:
+
+- `Build iLEAPP CLI Source Debug`
+- `Build iLEAPP GUI Source Debug`
+
+The fixed backup launcher targets `E:\Backup\15ad3be0ec1826c82b0e9ed5cf96b235776cc4d8` and writes reports under `.\_debug_output\backup_15ad3be0ec1826c82b0e9ed5cf96b235776cc4d8`.
 
 _macOS_
 

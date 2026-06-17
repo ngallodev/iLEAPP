@@ -25,7 +25,42 @@ __artifacts_v2__ = {
     }
 }
 
-from scripts.ilapfuncs import open_sqlite_db_readonly, convert_cocoa_core_data_ts_to_utc, artifact_processor
+from scripts.ilapfuncs import open_sqlite_db_readonly, convert_cocoa_core_data_ts_to_utc, artifact_processor, does_column_exist_in_db
+
+
+def _build_select(file_found, table_name, columns):
+    select_parts = [
+        "ZADDEDDATE" if 'ZADDEDDATE' in columns else "NULL AS ZADDEDDATE",
+        "ZLASTDATEPLAYED" if 'ZLASTDATEPLAYED' in columns else "NULL AS ZLASTDATEPLAYED",
+        "ZUPDATEDDATE" if 'ZUPDATEDDATE' in columns else "NULL AS ZUPDATEDDATE",
+        "ZDOWNLOADEDDATE" if 'ZDOWNLOADEDDATE' in columns else "NULL AS ZDOWNLOADEDDATE",
+        "ZAUTHOR" if 'ZAUTHOR' in columns else "NULL AS ZAUTHOR",
+        "ZTITLE" if 'ZTITLE' in columns else "NULL AS ZTITLE",
+        "ZFEEDURL" if 'ZFEEDURL' in columns else "NULL AS ZFEEDURL",
+        "ZITEMDESCRIPTION" if 'ZITEMDESCRIPTION' in columns else "NULL AS ZITEMDESCRIPTION",
+        "ZWEBPAGEURL" if 'ZWEBPAGEURL' in columns else "NULL AS ZWEBPAGEURL",
+    ]
+    return f"SELECT {', '.join(select_parts)} FROM {table_name}"
+
+
+def _build_episode_select(table_name, columns):
+    select_parts = [
+        "ZIMPORTDATE" if 'ZIMPORTDATE' in columns else "NULL AS ZIMPORTDATE",
+        "ZMETADATATIMESTAMP" if 'ZMETADATATIMESTAMP' in columns else "NULL AS ZMETADATATIMESTAMP",
+        "ZLASTDATEPLAYED" if 'ZLASTDATEPLAYED' in columns else "NULL AS ZLASTDATEPLAYED",
+        "ZPLAYSTATELASTMODIFIEDDATE" if 'ZPLAYSTATELASTMODIFIEDDATE' in columns else "NULL AS ZPLAYSTATELASTMODIFIEDDATE",
+        "ZDOWNLOADDATE" if 'ZDOWNLOADDATE' in columns else "NULL AS ZDOWNLOADDATE",
+        "ZPLAYCOUNT" if 'ZPLAYCOUNT' in columns else "NULL AS ZPLAYCOUNT",
+        "ZAUTHOR" if 'ZAUTHOR' in columns else "NULL AS ZAUTHOR",
+        "ZTITLE" if 'ZTITLE' in columns else "NULL AS ZTITLE",
+        "ZITUNESSUBTITLE" if 'ZITUNESSUBTITLE' in columns else "NULL AS ZITUNESSUBTITLE",
+        "ZASSETURL" if 'ZASSETURL' in columns else "NULL AS ZASSETURL",
+        "ZWEBPAGEURL" if 'ZWEBPAGEURL' in columns else "NULL AS ZWEBPAGEURL",
+        "ZDURATION" if 'ZDURATION' in columns else "NULL AS ZDURATION",
+        "ZBYTESIZE" if 'ZBYTESIZE' in columns else "NULL AS ZBYTESIZE",
+        "ZPLAYSTATE" if 'ZPLAYSTATE' in columns else "NULL AS ZPLAYSTATE",
+    ]
+    return f"SELECT {', '.join(select_parts)} FROM {table_name}"
 
 @artifact_processor
 def get_applePodcastsShows(context):
@@ -49,19 +84,7 @@ def get_applePodcastsShows(context):
     
         db = open_sqlite_db_readonly(file_found)
         cursor = db.cursor()
-        cursor.execute('''
-        select
-        ZADDEDDATE,
-        ZLASTDATEPLAYED,
-        ZUPDATEDDATE,
-        ZDOWNLOADEDDATE,
-        ZAUTHOR,
-        ZTITLE,
-        ZFEEDURL,
-        ZITEMDESCRIPTION,
-        ZWEBPAGEURL
-        from ZMTPODCAST
-        ''')
+        cursor.execute(_build_select(file_found, 'ZMTPODCAST', {row[1] for row in cursor.execute("PRAGMA table_info('ZMTPODCAST')")}))
 
         all_rows = cursor.fetchall()
 
@@ -103,29 +126,7 @@ def get_applePodcastsEpisodes(context):
     
         db = open_sqlite_db_readonly(file_found)
         cursor = db.cursor()
-        
-        cursor.execute('''
-        SELECT
-        ZIMPORTDATE,
-        CASE ZMETADATATIMESTAMP
-            WHEN 0 THEN ''
-            ELSE ZMETADATATIMESTAMP
-        END,
-        ZLASTDATEPLAYED,
-        ZPLAYSTATELASTMODIFIEDDATE,
-        ZDOWNLOADDATE,
-        ZPLAYCOUNT,
-        ZAUTHOR,
-        ZTITLE,
-        ZITUNESSUBTITLE,
-        ZASSETURL,
-        ZWEBPAGEURL,
-        ZDURATION,
-        ZBYTESIZE,
-        ZPLAYSTATE
-        FROM ZMTEPISODE
-        ORDER by ZMETADATATIMESTAMP
-        ''')
+        cursor.execute(_build_episode_select('ZMTEPISODE', {row[1] for row in cursor.execute("PRAGMA table_info('ZMTEPISODE')")} ) + " ORDER by ZMETADATATIMESTAMP")
 
         all_rows = cursor.fetchall()
         

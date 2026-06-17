@@ -1,0 +1,53 @@
+{
+  "version": "0.2.0",
+  "inputs": [
+    {
+      "id": "cli_input_type",
+      "type": "pickString",
+      "description": "Input type",
+      "options": [
+        "fs",
+        "tar",
+        "zip",
+        "gz",
+        "itunes",
+        "file"
+      ],
+      "default": "fs"
+    },
+    {
+      "id": "cli_input_path",
+      "type": "promptString",
+      "description": "Input path"
+    },
+    {
+      "id": "cli_output_path",
+      "type": "promptString",
+      "description": "Output folder"
+    },
+    {
+      "id": "cli_timezone",
+      "type": "promptString",
+      "description": "Timezone",
+      "default": "UTC"
+    }
+  ],
+  "configurations": [
+    {
+      "name": "iLEAPP CLI: Backup 15ad3b PDB",
+      "type": "python",
+      "request": "launch",
+      "python": "${workspaceFolder}\\.venv312\\Scripts\\python.exe",
+      "program": "${workspaceFolder}/scripts/debug/run_backup_15ad3be0ec1826c82b0e9ed5cf96b235776cc4d8.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": false,
+      "subProcess": true,
+      "env": {
+        "PYTHONFAULTHANDLER": "1",
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONNOUSERSITE": "1"
+      }
+    }
+  ]
+}

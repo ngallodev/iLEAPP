@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from datetime import datetime
 import pytz
 import json
@@ -10,7 +11,92 @@ from pillow_heif import register_heif_opener
 from pathlib import Path	
 
 from scripts.artifact_report import ArtifactHtmlReport
-from scripts.ilapfuncs import logfunc, tsv, timeline, kmlgen, is_platform_windows, media_to_html, open_sqlite_db_readonly
+from scripts.ilapfuncs import logfunc, log_caught_error, tsv, timeline, kmlgen, is_platform_windows, media_to_html, open_sqlite_db_readonly
+
+ASSET_TABLE_CANDIDATES = ('ZASSET', 'ZGENERICASSET')
+ADDITIONAL_TABLE_NAME = 'ZADDITIONALASSETATTRIBUTES'
+
+
+def _table_exists(db, table_name):
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+        (table_name,),
+    )
+    return cursor.fetchone() is not None
+
+
+def _get_existing_table_name(db, table_names):
+    for table_name in table_names:
+        if _table_exists(db, table_name):
+            return table_name
+    return None
+
+
+def _get_table_columns(db, table_name):
+    cursor = db.cursor()
+    cursor.execute(f"PRAGMA table_info('{table_name}')")
+    return {row[1] for row in cursor.fetchall()}
+
+
+def _build_asset_select(asset_table, asset_columns, additional_table_exists):
+    select_parts = [
+        f"{asset_table}.rowid AS ASSET_ROWID",
+        f"{asset_table}.Z_PK AS ASSET_PK" if 'Z_PK' in asset_columns else "NULL AS ASSET_PK",
+        f"DATETIME({asset_table}.ZDATECREATED+978307200,'UNIXEPOCH') AS DATECREATED"
+        if 'ZDATECREATED' in asset_columns else "NULL AS DATECREATED",
+        f"DATETIME({asset_table}.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') AS MODIFICATIONDATE"
+        if 'ZMODIFICATIONDATE' in asset_columns else "NULL AS MODIFICATIONDATE",
+        f"{asset_table}.ZDIRECTORY" if 'ZDIRECTORY' in asset_columns else "NULL AS ZDIRECTORY",
+        f"{asset_table}.ZFILENAME" if 'ZFILENAME' in asset_columns else "NULL AS ZFILENAME",
+        f"{asset_table}.ZLATITUDE" if 'ZLATITUDE' in asset_columns else "NULL AS ZLATITUDE",
+        f"{asset_table}.ZLONGITUDE" if 'ZLONGITUDE' in asset_columns else "NULL AS ZLONGITUDE",
+        f"{ADDITIONAL_TABLE_NAME}.ZCREATORBUNDLEID AS ZCREATORBUNDLEID"
+        if additional_table_exists else "NULL AS ZCREATORBUNDLEID",
+    ]
+    join_clause = f" LEFT JOIN {ADDITIONAL_TABLE_NAME} ON {asset_table}.Z_PK = {ADDITIONAL_TABLE_NAME}.Z_PK" if additional_table_exists else ""
+    return f"SELECT {', '.join(select_parts)} FROM {asset_table}{join_clause}"
+
+
+def _fetch_rows_by_rowid_range(db, table_name, query_base, start_rowid, end_rowid):
+    cursor = db.cursor()
+    query = f"{query_base} WHERE {table_name}.rowid BETWEEN ? AND ? ORDER BY {table_name}.rowid"
+    try:
+        cursor.execute(query, (start_rowid, end_rowid))
+        return cursor.fetchall()
+    except sqlite3.DatabaseError:
+        if start_rowid >= end_rowid:
+            return []
+        mid = (start_rowid + end_rowid) // 2
+        left_rows = _fetch_rows_by_rowid_range(db, table_name, query_base, start_rowid, mid)
+        right_rows = _fetch_rows_by_rowid_range(db, table_name, query_base, mid + 1, end_rowid)
+        return left_rows + right_rows
+
+
+def _salvage_asset_rows(db, asset_table, asset_columns, additional_table_exists):
+    cursor = db.cursor()
+    cursor.execute(f"SELECT MIN(rowid), MAX(rowid) FROM {asset_table}")
+    min_rowid, max_rowid = cursor.fetchone()
+    if min_rowid is None or max_rowid is None:
+        return []
+    query_base = _build_asset_select(asset_table, asset_columns, additional_table_exists)
+    return _fetch_rows_by_rowid_range(db, asset_table, query_base, min_rowid, max_rowid)
+
+
+def _get_creator_bundle_id(db, asset_pk, additional_table_exists):
+    if not additional_table_exists or asset_pk is None:
+        return ''
+
+    try:
+        cursor = db.cursor()
+        cursor.execute(
+            f"SELECT ZCREATORBUNDLEID FROM {ADDITIONAL_TABLE_NAME} WHERE Z_PK = ? LIMIT 1",
+            (asset_pk,),
+        )
+        row = cursor.fetchone()
+        return row[0] if row else ''
+    except sqlite3.DatabaseError:
+        return ''
 
 def isclose(a, b, rel_tol=1e-06, abs_tol=0.0):
     return abs(a-b) <= max(rel_tol * max(abs(a), abs(b)), abs_tol)
@@ -63,23 +149,42 @@ def get_photosDbexif(files_found, report_folder, seeker, wrap_text, timezone_off
         if filename.endswith('.sqlite'):
             #print(file_found)
             data_list =[]
-            #sqlite portion
-            db = open_sqlite_db_readonly(file_found)
-            cursor = db.cursor()
-            cursor.execute('''
-                SELECT
-                DATETIME(ZASSET.ZDATECREATED+978307200,'UNIXEPOCH') AS DATECREATED,
-                DATETIME(ZASSET.ZMODIFICATIONDATE+978307200,'UNIXEPOCH') AS MODIFICATIONDATE,
-                ZASSET.ZDIRECTORY,
-                ZASSET.ZFILENAME,
-                ZASSET.ZLATITUDE,
-                ZASSET.ZLONGITUDE,
-                ZADDITIONALASSETATTRIBUTES.ZCREATORBUNDLEID
-                FROM ZASSET
-                INNER JOIN ZADDITIONALASSETATTRIBUTES ON ZASSET.Z_PK = ZADDITIONALASSETATTRIBUTES.Z_PK
-            ''')
-            
-            all_rows = cursor.fetchall()
+            salvage_used = False
+            try:
+                #sqlite portion
+                db = open_sqlite_db_readonly(file_found)
+                if not db:
+                    logfunc(f'Unable to open Photos.sqlite database: {file_found}')
+                    continue
+                asset_table = _get_existing_table_name(db, ASSET_TABLE_CANDIDATES)
+                if not asset_table:
+                    logfunc(f'Unable to find a known photo asset table in: {file_found}')
+                    continue
+                asset_columns = _get_table_columns(db, asset_table)
+                additional_table_exists = _table_exists(db, ADDITIONAL_TABLE_NAME)
+                query = _build_asset_select(asset_table, asset_columns, additional_table_exists)
+                cursor = db.cursor()
+                try:
+                    cursor.execute(query)
+                    all_rows = cursor.fetchall()
+                except sqlite3.DatabaseError as ex:
+                    logfunc(f'Error reading Photos.sqlite database: {file_found}')
+                    logfunc(f'Error was {ex}')
+                    log_caught_error(f'photosDbexif database error for {file_found}', str(ex))
+                    try:
+                        all_rows = _salvage_asset_rows(db, asset_table, asset_columns, additional_table_exists)
+                        salvage_used = bool(all_rows)
+                    except sqlite3.DatabaseError as salvage_ex:
+                        logfunc(f'Salvage failed for Photos.sqlite database: {file_found}')
+                        logfunc(f'Salvage error was {salvage_ex}')
+                        log_caught_error(f'photosDbexif salvage failed for {file_found}', str(salvage_ex))
+                        all_rows = []
+            except sqlite3.DatabaseError as ex:
+                logfunc(f'Error reading Photos.sqlite database: {file_found}')
+                logfunc(f'Error was {ex}')
+                log_caught_error(f'photosDbexif database error for {file_found}', str(ex))
+                continue
+
             usageentries = len(all_rows)
             
             
@@ -88,18 +193,22 @@ def get_photosDbexif(files_found, report_folder, seeker, wrap_text, timezone_off
                     
                     thumb = suspecttime = suspectcoordinates = zdatecreated = zmodificationdate = zdirectory = zfilename = zlatitude = zlongitude = creationchanged = latitude = longitude = exifdata = offset = zbundlecreator = ''
                     
-                    zdatecreated = row[0]
-                    zmodificationdate = row[1]
-                    zdirectory = row[2]
-                    zfilename = row[3]
-                    zlatitude = row[4]
-                    zlongitude = row[5]
-                    zbundlecreator = row[6]
+                    zdatecreated = row[2]
+                    zmodificationdate = row[3]
+                    zdirectory = row[4]
+                    zfilename = row[5]
+                    zlatitude = row[6]
+                    zlongitude = row[7]
+                    zbundlecreator = row[8]
                     
                 
                     for search in files_found:
                         searchbase = os.path.basename(search)
-                        pathingval = row[2].split('/')
+                        pathingval = [part for part in str(zdirectory or '').split('/') if part]
+                        if len(pathingval) < 2:
+                            continue
+                        if not zfilename:
+                            continue
                         
                         if (pathingval[0] in search) and (pathingval[1] in search) and (zfilename in search):
                             
@@ -243,6 +352,8 @@ def get_photosDbexif(files_found, report_folder, seeker, wrap_text, timezone_off
                 data_headers = ('Media','Same Timestamps?','Possible Exif Offset','Same Coordinates?','Timestamp','Timestamp Modification','Directory','Filename','Latitude DB','Longitude DB','Exif Creation/Changed','Latitude','Longitude','Exif','Bundle Creator')
                 report.write_artifact_data_table(data_headers, data_list, file_found, html_no_escape=['Media','Exif'])
                 report.end_artifact_report()
+                if salvage_used:
+                    logfunc(f'Recovered {len(data_list)} photo rows from a malformed Photos.sqlite copy: {file_found}')
                 
                 tsvname = f'Photos.sqlite Analysis'
                 tsv(report_folder, data_headers, data_list, tsvname)

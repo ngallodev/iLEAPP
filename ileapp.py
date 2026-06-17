@@ -396,7 +396,9 @@ def crunch_artifacts(
         logfunc('Had an exception in Seeker - see details below. Terminating Program!')
         temp_file = io.StringIO()
         traceback.print_exc(file=temp_file)
-        logfunc(temp_file.getvalue())
+        traceback_text = temp_file.getvalue()
+        logfunc(traceback_text)
+        log_caught_error('Had an exception in Seeker', traceback_text)
         temp_file.close()
         return False
 
@@ -524,7 +526,9 @@ def crunch_artifacts(
             except Exception as ex:
                 logfunc('Reading {} artifact had errors!'.format(plugin.name))
                 logfunc('Error was {}'.format(str(ex)))
-                logfunc('Exception Traceback: {}'.format(traceback.format_exc()))
+                traceback_text = traceback.format_exc()
+                logfunc('Exception Traceback: {}'.format(traceback_text))
+                log_caught_error(f'Reading {plugin.name} artifact had errors', traceback_text)
                 continue  # nope
         else:
             logfunc(f"No file found")

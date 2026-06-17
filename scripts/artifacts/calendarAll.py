@@ -177,7 +177,13 @@ def calendarEvents(context):
                 '''
             
             conference_url_detected_exists = does_column_exist_in_db(file_found, 'CalendarItem', 'conference_url_detected')
-            conference_url = f"CalendarItem.conference_url{'_detected' if conference_url_detected_exists else ''} AS 'Conference URL',"
+            conference_url_exists = does_column_exist_in_db(file_found, 'CalendarItem', 'conference_url')
+            if conference_url_detected_exists:
+                conference_url = "CalendarItem.conference_url_detected AS 'Conference URL',"
+            elif conference_url_exists:
+                conference_url = "CalendarItem.conference_url AS 'Conference URL',"
+            else:
+                conference_url = "NULL AS 'Conference URL',"
 
 
             cursor.execute(

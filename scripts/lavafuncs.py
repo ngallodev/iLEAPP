@@ -83,6 +83,14 @@ def get_sql_type(python_type):
     return type_map.get(python_type, 'TEXT')
 
 
+def _ensure_utc_datetime(value):
+    """Normalize a datetime to timezone-aware UTC."""
+
+    if value.tzinfo is None:
+        return value.replace(tzinfo=datetime.timezone.utc)
+    return value.astimezone(datetime.timezone.utc)
+
+
 def initialize_lava(input_path, output_path, input_type):
     '''
     Initialize the LAVA data.
@@ -403,7 +411,7 @@ def lava_insert_sqlite_data(table_name, data, object_columns, headers, column_ma
                 # Convert datetime to integer (Unix timestamp)
                 if isinstance(value, str):
                     try:
-                        dt = datetime.datetime.fromisoformat(value)
+                        dt = _ensure_utc_datetime(datetime.datetime.fromisoformat(value))
                         value = int(dt.timestamp())
                     except ValueError:
                         # If conversion fails, keep the original value
@@ -411,7 +419,7 @@ def lava_insert_sqlite_data(table_name, data, object_columns, headers, column_ma
                 elif isinstance(value, datetime.datetime):
                     # Need to do it this way due to dates that could be before Epoch
                     epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
-                    value = (value - epoch).total_seconds()
+                    value = (_ensure_utc_datetime(value) - epoch).total_seconds()
             processed_row.append(value)
         rows_to_insert.append(tuple(processed_row))
 

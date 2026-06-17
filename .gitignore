@@ -52,6 +52,9 @@ admin/test/temp/*
 
 # IDEs
 .vscode/
+!.vscode/
+!.vscode/launch.json
+!.vscode/tasks.json
 .idea/
 .spyderproject
 .spyproject
@@ -97,6 +100,8 @@ __pypackages__/
 *.mo
 *.manifest
 *.spec
+!scripts/pyinstaller/ileapp_source_debug.spec
+!scripts/pyinstaller/ileappGUI_source_debug.spec
 pip-wheel-metadata/
 share/python-wheels/
 wheels/

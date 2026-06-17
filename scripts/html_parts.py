@@ -88,6 +88,11 @@ body_sidebar_dynamic_data = \
                                 <span data-feather="archive"></span> Screen Output
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="#">
+                                <span data-feather="alert-circle"></span> Caught Errors
+                            </a>
+                        </li>
                         <h6 class="sidebar-heading justify-content-between align-items-center px-3 mt-4 mb-1 text-muted">
                             Usage Stats
                         </h6>
@@ -194,6 +199,15 @@ tabs_nav_with_lava = tabs_nav + \
             <a class="nav-link" id="lava-tab" data-toggle="tab" href="#lava-only" role="tab" aria-controls="lava" aria-selected="false">LAVA only artifacts</a>
         </li>
 """
+tabs_nav_with_lava_and_errors = tabs_nav + \
+"""
+        <li class="nav-item">
+            <a class="nav-link" id="errors-tab" data-toggle="tab" href="#errors" role="tab" aria-controls="errors" aria-selected="false">Caught errors</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="lava-tab" data-toggle="tab" href="#lava-only" role="tab" aria-controls="lava" aria-selected="false">LAVA only artifacts</a>
+        </li>
+"""
 tabs_contents = \
 """
     </ul>
@@ -206,6 +220,23 @@ tabs_contents = \
 tabs_code_with_lava = tabs_nav_with_lava + tabs_contents + \
 """
         <div class="tab-pane fade" id="lava-only" role="tabpanel" aria-labelledby="lava-tab"><br />{}</div>
+    </div>
+"""
+tabs_code_with_lava_and_errors = tabs_nav_with_lava_and_errors + tabs_contents + \
+"""
+        <div class="tab-pane fade" id="errors" role="tabpanel" aria-labelledby="errors-tab"><br />{}</div>
+        <div class="tab-pane fade" id="lava-only" role="tabpanel" aria-labelledby="lava-tab"><br />{}</div>
+    </div>
+"""
+tabs_nav_with_errors = tabs_nav + \
+"""
+        <li class="nav-item">
+            <a class="nav-link" id="errors-tab" data-toggle="tab" href="#errors" role="tab" aria-controls="errors" aria-selected="false">Caught errors</a>
+        </li>
+"""
+tabs_code_with_errors = tabs_nav_with_errors + tabs_contents + \
+"""
+        <div class="tab-pane fade" id="errors" role="tabpanel" aria-labelledby="errors-tab"><br />{}</div>
     </div>
 """
 tabs_code = tabs_nav + tabs_contents + \

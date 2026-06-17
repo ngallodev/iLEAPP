@@ -8,11 +8,16 @@ from scripts.ilapfuncs import logfunc, tsv, timeline, is_platform_windows, open_
 
 
 def get_geodApplications(files_found, report_folder, seeker, wrap_text, timezone_offset):
+	file_found = None
 	for file_found in files_found:
 		file_found = str(file_found)
 		
 		if file_found.endswith('.db'):
 			break
+	
+	if not file_found or not file_found.endswith('.db'):
+		logfunc('No geodApplications database file found')
+		return
 	
 	db = open_sqlite_db_readonly(file_found)
 	cursor = db.cursor()
@@ -21,6 +26,10 @@ def get_geodApplications(files_found, report_folder, seeker, wrap_text, timezone
 		query = "SELECT count_type, app_id, createtime FROM mkcount"
 	elif does_table_exist_in_db(file_found, 'dailycounts'):
 		query = "SELECT count_type, app_id, createtime FROM dailycounts"
+	else:
+		logfunc(f'No known geodApplications table found in {file_found}')
+		db.close()
+		return
 
 	cursor.execute(query)
 

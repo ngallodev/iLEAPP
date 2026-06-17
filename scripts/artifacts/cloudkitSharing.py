@@ -31,7 +31,7 @@ __artifacts_v2__ = {
 import os
 import io
 import nska_deserialize as nd
-from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly
+from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, does_column_exist_in_db, logfunc
 
 
 def deep_get(data, path, default=''):
@@ -52,6 +52,17 @@ def write_debug_bplist(report_folder, prefix, z_pk, data):
         f.write(data)
 
 
+def _execute_blob_query(cursor, file_found, column_name):
+    if not does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', column_name):
+        logfunc(f'Skipping cloudkitSharing path because {column_name} is missing in {file_found}')
+        return []
+    cursor.execute(
+        f'SELECT Z_PK, ZIDENTIFIER, {column_name} '
+        f'FROM ZICCLOUDSYNCINGOBJECT WHERE {column_name} IS NOT NULL'
+    )
+    return cursor.fetchall()
+
+
 @artifact_processor
 def cloudkit_sharing(context):
     """ See artifact description """
@@ -69,8 +80,7 @@ def cloudkit_sharing(context):
         cursor = db.cursor()
 
         # 1. Process Server Record Data
-        cursor.execute('SELECT Z_PK, ZIDENTIFIER, ZSERVERRECORDDATA FROM ZICCLOUDSYNCINGOBJECT WHERE ZSERVERRECORDDATA IS NOT NULL')
-        for row in cursor:
+        for row in _execute_blob_query(cursor, file_found, 'ZSERVERRECORDDATA'):
             z_pk, z_id, blob = row
             write_debug_bplist(context.get_report_folder(), 'zserverrecorddata', z_pk, blob)
 
@@ -103,8 +113,7 @@ def cloudkit_sharing(context):
                 break # Only take the first matching record item per Z_PK
 
         # 2. Process Server Share Data
-        cursor.execute('SELECT Z_PK, ZIDENTIFIER, ZSERVERSHAREDATA FROM ZICCLOUDSYNCINGOBJECT WHERE ZSERVERSHAREDATA IS NOT NULL')
-        for row in cursor:
+        for row in _execute_blob_query(cursor, file_found, 'ZSERVERSHAREDATA'):
             z_pk, z_id, blob = row
             write_debug_bplist(context.get_report_folder(), 'zserversharedata', z_pk, blob)
 
@@ -171,8 +180,12 @@ def cloudkit_participants(context):
 
         db = open_sqlite_db_readonly(file_found)
         cursor = db.cursor()
-        cursor.execute('SELECT Z_PK, ZIDENTIFIER, ZSERVERSHAREDATA FROM ZICCLOUDSYNCINGOBJECT WHERE ZSERVERSHAREDATA IS NOT NULL')
+        if not does_column_exist_in_db(file_found, 'ZICCLOUDSYNCINGOBJECT', 'ZSERVERSHAREDATA'):
+            logfunc(f'Skipping cloudkit_participants because ZSERVERSHAREDATA is missing in {file_found}')
+            db.close()
+            continue
 
+        cursor.execute('SELECT Z_PK, ZIDENTIFIER, ZSERVERSHAREDATA FROM ZICCLOUDSYNCINGOBJECT WHERE ZSERVERSHAREDATA IS NOT NULL')
         for row in cursor:
             z_pk, z_id, blob = row
             deserialized = nd.deserialize_plist(io.BytesIO(blob))

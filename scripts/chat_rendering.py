@@ -175,13 +175,26 @@ def render_js_chat(chat_json):
 """
 helper to render body with attachments
 """
+def _clean_optional_text(value):
+    if pd.isna(value):
+        return None
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
 def integrateAtt(rec):
-    if rec["file-path"]:
-        att_type = rec["content-type"].split('/')[0] if rec["content-type"] else 'application'
-        filename = os.path.basename(rec["file-path"])
-        body = rec["message"] if rec["message"] else ''
+    file_path = _clean_optional_text(rec["file-path"])
+    content_type = _clean_optional_text(rec["content-type"]) or 'application/octet-stream'
+    body = _clean_optional_text(rec["message"]) or ''
+
+    if file_path:
+        att_type = content_type.split('/')[0] if content_type else 'application'
+        if att_type not in mimeTypeIcon:
+            att_type = 'application'
+        filename = os.path.basename(file_path)
         if att_type == 'image':               
-            source = '<img src="{}" width="256" height="256"/>'.format(rec["file-path"])
+            source = '<img src="{}" width="256" height="256"/>'.format(file_path)
         
         elif att_type == 'audio':
             source = """
@@ -189,20 +202,20 @@ def integrateAtt(rec):
               <source src="{0}" type="{1}">
               <p><a href="{0}"></a> </p>
             </audio>
-            """.format(rec['file-path'], rec["content-type"])
+            """.format(file_path, content_type)
         elif att_type == 'video':
             source = """
             <video controls width="256">
               <source src="{0}" type="{1}">
               <p><a href="{0}"></a> </p>
             </video>
-            """.format(rec['file-path'], rec["content-type"])
+            """.format(file_path, content_type)
         else:
-            source = '<a href="{}">{}</a>'.format(rec["file-path"],filename)
+            source = '<a href="{}">{}</a>'.format(file_path, filename)
         
-        return "\n".join([body,mimeTypeIcon[att_type]+' '+source])
+        return "\n".join([body, mimeTypeIcon.get(att_type, mimeTypeIcon["application"])+' '+source])
     else:
-        return rec["message"]
+        return body
 
 
 """

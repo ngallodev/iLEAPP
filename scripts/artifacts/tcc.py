@@ -55,7 +55,7 @@ def tcc(files_found, report_folder, seeker, wrap_text, timezone_offset):
         client,
         service,
         {access}
-        {',prompt_count' if prompt_count_exists else ''}
+        {',prompt_count' if prompt_count_exists else ',NULL AS prompt_count'}
     FROM access
     ORDER BY client
     '''
