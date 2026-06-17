@@ -184,7 +184,6 @@ def get_photosDbexif(files_found, report_folder, seeker, wrap_text, timezone_off
                 logfunc(f'Error was {ex}')
                 log_caught_error(f'photosDbexif database error for {file_found}', str(ex))
                 continue
-
             usageentries = len(all_rows)
             
             
